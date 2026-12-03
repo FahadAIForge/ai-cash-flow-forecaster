@@ -1,0 +1,33 @@
+{
+ "business": "Spice House Cafe",
+ "as_of": "2026-12-02",
+ "forecast_start": "2026-12-07",
+ "safety_floor_usd": 1000,
+ "opening_balance_usd": 6000,
+ "events": [
+  {
+   "amount_usd": 2900,
+   "date": "2026-12-11",
+   "kind": "payable",
+   "label": "P1 weekly payroll"
+  },
+  {
+   "amount_usd": 2200,
+   "date": "2026-12-08",
+   "kind": "payable",
+   "label": "P2 rent"
+  },
+  {
+   "amount_usd": 4600,
+   "date": "2026-12-16",
+   "kind": "receivable",
+   "label": "R1 contract payment"
+  },
+  {
+   "amount_usd": 2900,
+   "date": "2026-12-18",
+   "kind": "payable",
+   "label": "P3 weekly payroll"
+  }
+ ]
+}

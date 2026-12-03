@@ -1,0 +1,27 @@
+Your business made a profit last month.
+
+So why is the account empty on the 15th?
+
+Because profit is not cash. The invoice gets paid on the 21st, but the rent leaves on the 8th and payroll leaves every Friday. The gap is a timing problem — and timing is forecastable.
+
+I built the AI Cash Flow Forecaster to see the gap weeks before it happens.
+
+How it works:
+A small business posts its opening bank balance plus its dated money events — customer invoices owed to it, rent, payroll, supplier bills, utilities, each with a due date. Code buckets every event into calendar weeks and computes the running balance deterministically (opening balance + money in − money out). Each week is banded: OK ($1,000 or more), WATCH ($0–$999), SHORTFALL (below $0). An invoice with no pay date is excluded and flagged UNKNOWN — its date is never guessed. AI reviews only the flagged weeks and writes an action brief: which invoice to chase, which supplier to ask for a few days, what to delay. The output is a dated 6-week forecast document. Nobody is messaged, no money moves.
+
+Why it matters:
+- JPMorgan Chase Institute (2015–16 benchmark): the median small business holds only 27 cash buffer days — about four weeks of outflows if the money stopped coming in.
+- Federal Reserve 2024 Small Business Credit Survey: 51% of small employer firms cited uneven cash flows as a financial challenge.
+
+Live-tested today on a demo cafe's ledger (scan date 2 Dec 2026, forecast from Mon 7 Dec):
+- Healthy month: opening $8,400 → $6,500, then $3,380, then $5,080. All six weeks OK, lowest $3,380. Clean, nothing to do.
+- Shortfall: opening $2,000 → $700 in week 1 (WATCH), then −$1,500 in the week of 14 Dec (SHORTFALL). With no money coming in, it stays $1,500 short to the end of the forecast. AI: chase the invoice, ask the landlord to defer or split the $2,200 rent due 15 Dec.
+- Thin week: opening $3,000 → $2,500, then $700 in week 2 (WATCH). Never negative. AI: hold discretionary spending until the next inflow.
+- Missing date: a $1,200 invoice with no pay date was excluded from the forecast and flagged UNKNOWN. AI: confirm the date and re-run — never guessed.
+- Crunch and recovery: opening $6,000 → $900 in week 1 (WATCH) after payroll and rent, recovered to $2,600 in week 2. AI: ask the landlord for a brief rent extension until the contract payment lands.
+
+The running-balance maths is deterministic code, never AI arithmetic. The AI only decides what to do about the flagged weeks — and it never invents an amount or a date.
+
+Want this watching your cash?
+
+DM me "CASH" and I'll walk you through it.

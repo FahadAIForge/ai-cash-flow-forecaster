@@ -1,0 +1,392 @@
+{
+ "id": "M4NmHfJVKkbMOCxO",
+ "active": false,
+ "connections": {
+  "Submit Cash Ledger": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Bucket Events by Week",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Bucket Events by Week": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Compute Running Balance",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Compute Running Balance": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Band Weeks",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Band Weeks": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Route Flagged Weeks",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Route Flagged Weeks": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Review Flagged Weeks",
+      "type": "main"
+     }
+    ],
+    [
+     {
+      "index": 0,
+      "node": "Clean Review",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Review Flagged Weeks": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Parse Review",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Parse Review": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Draft Action Brief",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Draft Action Brief": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Merge",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Clean Review": {
+   "main": [
+    [
+     {
+      "index": 1,
+      "node": "Merge",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Merge": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Build Forecast Document",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Build Forecast Document": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Respond \u2014 Forecast Document",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Groq Chat Model": {
+   "ai_languageModel": [
+    [
+     {
+      "index": 0,
+      "node": "Review Flagged Weeks",
+      "type": "ai_languageModel"
+     }
+    ]
+   ]
+  }
+ },
+ "name": "AI Cash Flow Forecaster",
+ "nodes": [
+  {
+   "id": "20bf5553-de6d-411b-a40b-63e0d7053d70",
+   "name": "README Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "color": 4,
+    "content": "## AI Cash Flow Forecaster (demo cafe, Spice House)\nA small business POSTs its opening bank balance + dated money events (JSON): customer invoices owed to the business (amount, expected pay date), recurring bills (rent, payroll, supplier, utilities with due dates), one-off costs. Code buckets every event into calendar weeks (Mon\u2013Sun from forecast_start) and computes the running balance deterministically (opening + inflows \u2212 outflows) \u2014 never AI arithmetic. A week with no events keeps the previous balance. Bands: OK (closing \u2265 $1,000 floor) / WATCH ($0\u2013$999) / SHORTFALL (below $0). An invoice with no pay date is excluded and flagged UNKNOWN \u2014 its date is never guessed. AI reviews ONLY flagged weeks and writes an action brief (chase which invoice, ask which supplier for a few days, what to delay). Output is a dated 6-week forecast document + action brief. Nobody is messaged and no money moves. Demo ledger \u2014 Spice House Cafe, forecast from Mon 7 Dec 2026. No email/sheet step (no Google APIs on this VM).",
+    "height": 300,
+    "width": 460
+   }
+  },
+  {
+   "id": "f40d67e8-e61b-4a95-b329-fc3327b6e8e1",
+   "name": "Submit Cash Ledger",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    320
+   ],
+   "notes": "POST the cash ledger here (JSON): {business, as_of: '2026-12-02', forecast_start: '2026-12-07', safety_floor_usd: 1000, opening_balance_usd: 8400, events: [{label, kind: 'receivable'|'payable', amount_usd, date: 'YYYY-MM-DD' or null}]}.",
+   "parameters": {
+    "httpMethod": "POST",
+    "options": {},
+    "path": "cashflow",
+    "responseMode": "responseNode"
+   },
+   "webhookId": "b7e3f1a2-4c8d-4e5f-9a6b-1c2d3e4f5a6b"
+  },
+  {
+   "id": "03153441-f090-4114-a276-dd38613ac999",
+   "name": "Bucket Events by Week",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    320
+   ],
+   "parameters": {
+    "jsCode": "const body = $json.body || $json;\nconst business = body.business || 'Business';\nconst asOfStr = body.as_of || '2026-12-02';\nconst startStr = body.forecast_start || '2026-12-07';\nconst floor = Number(body.safety_floor_usd) || 1000;\nconst opening = Number(body.opening_balance_usd);\nconst horizon = Number(body.forecast_horizon_weeks) || 6;\nconst eventsIn = Array.isArray(body.events) ? body.events : [];\nfunction parseDate(s) {\n  if (typeof s !== 'string') return null;\n  const m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);\n  if (!m) return null;\n  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));\n  return isNaN(d.getTime()) ? null : d;\n}\nfunction fmt(d) { return d.toISOString().slice(0, 10); }\nfunction round2(x) { return Math.round(x * 100) / 100; }\nconst start = parseDate(startStr);\nif (!start) throw new Error('Invalid forecast_start: ' + startStr);\nif (!isFinite(opening)) throw new Error('Invalid opening_balance_usd: ' + body.opening_balance_usd);\nif (horizon < 1 || horizon > 12) throw new Error('Invalid forecast_horizon_weeks: ' + horizon);\nconst weeks = [];\nfor (let w = 0; w < horizon; w++) {\n  const weekStart = new Date(start.getTime() + w * 7 * 86400000);\n  weeks.push({week: w + 1, week_of: fmt(weekStart), inflows_usd: 0, outflows_usd: 0, events: []});\n}\nconst unknownEvents = [];\nconst beyondHorizon = [];\nlet dropped = 0;\nfor (const e of eventsIn) {\n  const amt = Number(e.amount_usd);\n  if (!e.label || !isFinite(amt) || amt < 0 || (e.kind !== 'receivable' && e.kind !== 'payable')) { dropped++; continue; }\n  const d = parseDate(e.date);\n  if (!d) { unknownEvents.push({label: String(e.label), kind: e.kind, amount_usd: round2(amt)}); continue; }\n  const dayOffset = Math.round((d.getTime() - start.getTime()) / 86400000);\n  let wi;\n  if (dayOffset < 0) wi = 0;\n  else wi = Math.floor(dayOffset / 7);\n  if (wi >= horizon) { beyondHorizon.push({label: String(e.label), kind: e.kind, amount_usd: round2(amt), date: fmt(d)}); continue; }\n  const wk = weeks[wi];\n  if (e.kind === 'receivable') wk.inflows_usd = round2(wk.inflows_usd + amt);\n  else wk.outflows_usd = round2(wk.outflows_usd + amt);\n  wk.events.push({label: String(e.label), kind: e.kind, amount_usd: round2(amt), date: fmt(d)});\n}\nreturn [{json: {business, as_of: asOfStr, forecast_start: startStr, safety_floor_usd: floor, opening_balance_usd: round2(opening), weeks, unknownEvents, beyondHorizon, dropped}}];"
+   }
+  },
+  {
+   "id": "492fd811-e07b-4da8-b640-68a343e78b5e",
+   "name": "Compute Running Balance",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    520,
+    320
+   ],
+   "parameters": {
+    "jsCode": "const d = $json;\nlet balance = d.opening_balance_usd;\nconst weeks = d.weeks.map(w => {\n  balance = Math.round((balance + w.inflows_usd - w.outflows_usd) * 100) / 100;\n  return Object.assign({}, w, {closing_balance_usd: balance});\n});\nreturn [{json: Object.assign({}, d, {weeks})}];"
+   }
+  },
+  {
+   "id": "dc7e1dbd-d498-41a0-81d2-2c81b21f0950",
+   "name": "Band Weeks",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    780,
+    320
+   ],
+   "parameters": {
+    "jsCode": "const d = $json;\nconst floor = d.safety_floor_usd;\nconst weeks = d.weeks.map(w => {\n  const b = w.closing_balance_usd;\n  const band = b >= floor ? 'OK' : b >= 0 ? 'WATCH' : 'SHORTFALL';\n  return Object.assign({}, w, {band});\n});\nconst flaggedWeeks = weeks.filter(w => w.band !== 'OK');\nlet totalShortfall = 0;\nfor (const w of flaggedWeeks) if (w.band === 'SHORTFALL') totalShortfall = Math.max(totalShortfall, -w.closing_balance_usd);\ntotalShortfall = Math.round(totalShortfall * 100) / 100;\nconst lowestBalance = Math.min.apply(null, weeks.map(w => w.closing_balance_usd));\nconst hasFlags = flaggedWeeks.length > 0 || d.unknownEvents.length > 0;\nreturn [{json: Object.assign({}, d, {weeks, flaggedWeeks, flagCount: flaggedWeeks.length, unknownCount: d.unknownEvents.length, hasFlags, totalShortfallUsd: totalShortfall, lowestBalanceUsd: lowestBalance})}];"
+   }
+  },
+  {
+   "id": "f55c463a-e777-4b12-9556-d8f05e6a1bab",
+   "name": "Route Flagged Weeks",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1040,
+    320
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "8cc2df0b-ba5c-4fc9-8dbf-57baf5248bbe",
+       "leftValue": "={{ $json.hasFlags }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "looseTypeValidation": false,
+    "options": {}
+   }
+  },
+  {
+   "id": "df7dfce1-6ec8-4ae3-81cd-8bb91789d653",
+   "name": "Review Flagged Weeks",
+   "type": "@n8n/n8n-nodes-langchain.agent",
+   "typeVersion": 3.1,
+   "position": [
+    1300,
+    160
+   ],
+   "parameters": {
+    "promptType": "define",
+    "text": "={{ '<context>You are a cash-flow assistant for a small cafe. A deterministic checker has already bucketed every dated event into weeks, computed the running balance and banded each week \u2014 your job is only to say what the owner should DO about the flagged weeks.</context>' + '<task>Return ONE JSON object.</task>' + '<input>Business: ' + $json.business + '. Scan date: ' + $json.as_of + '. Forecast from: ' + $json.forecast_start + '. Safety floor: $' + $json.safety_floor_usd + '. Opening balance: $' + $json.opening_balance_usd + '. Weeks: ' + JSON.stringify($json.weeks) + '. Flagged weeks: ' + JSON.stringify($json.flaggedWeeks) + '. Invoices with no pay date (excluded, never guessed): ' + JSON.stringify($json.unknownEvents) + '.</input>' + '<format>Return ONLY this JSON, no other text: {\"actions\": [{\"week\": 1, \"week_of\": \"2026-12-14\", \"band\": \"SHORTFALL\", \"action\": \"chase\", \"detail\": \"...\"}], \"summary\": \"...\"}. One action per flagged week, plus one action with week 0 and band UNKNOWN if any invoice has no pay date. Action is one of chase, ask supplier, delay, confirm. The summary is one or two sentences for the owner.</format>' + '<rules>Use only the numbers given \u2014 never invent an amount, a date or a pay date. A SHORTFALL week means the balance goes below zero that week: say which invoice to chase and which payment to delay or ask more time for. A WATCH week is below the safety floor but not negative: say what to hold until the next inflow. An invoice with no pay date stays UNKNOWN: never guess its date, say confirm the date and re-run. Never recommend spending money the forecast does not have.</rules>' }}",
+    "options": {
+     "systemMessage": "You are a cash-flow assistant for a small cafe. Return ONLY the JSON object in the requested format \u2014 no other text, no markdown."
+    }
+   }
+  },
+  {
+   "id": "554af9fd-429f-49c8-bc9c-d9ca99ef2464",
+   "name": "Parse Review",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1560,
+    160
+   ],
+   "parameters": {
+    "jsCode": "// The AI Agent outputs {output: '<json>'} only \u2014 recover the actions via paired item.\nconst base = $('Band Weeks').first().json;\nconst raw = $json.output;\nlet rec = null, text = '';\nif (raw && typeof raw === 'object') { rec = raw; text = JSON.stringify(raw); }\nelse if (typeof raw === 'string') {\n  text = raw.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '').trim();\n  try { rec = JSON.parse(text); }\n  catch (e) {\n    const m = text.match(/\\{[\\s\\S]*\\}/);\n    if (m) { try { rec = JSON.parse(m[0]); } catch (e2) { rec = null; } }\n  }\n}\nlet actions = (rec && Array.isArray(rec.actions)) ? rec.actions : [];\nlet summary = (rec && typeof rec.summary === 'string' && rec.summary) ? rec.summary : '';\nif (!actions.length) {\n  // Deterministic fallback: one action per flagged week, from computed data only.\n  actions = base.flaggedWeeks.map(w => {\n    if (w.band === 'SHORTFALL') return {week: w.week, week_of: w.week_of, band: w.band, action: 'chase', detail: 'Week of ' + w.week_of + ' ends $' + Math.abs(w.closing_balance_usd).toFixed(2) + ' short. Chase the invoices due before the money leaves, and ask the biggest supplier for a few extra days.'};\n    return {week: w.week, week_of: w.week_of, band: w.band, action: 'delay', detail: 'Week of ' + w.week_of + ' closes at $' + w.closing_balance_usd.toFixed(2) + ', below the $' + base.safety_floor_usd + ' safety floor. Hold any non-essential payment that week until the next inflow lands.'};\n  });\n  if (base.unknownEvents.length) actions.push({week: 0, week_of: base.forecast_start, band: 'UNKNOWN', action: 'confirm', detail: base.unknownEvents.length + ' invoice(s) with no pay date (' + base.unknownEvents.map(e => e.label + ' $' + e.amount_usd.toFixed(2)).join(', ') + ') are excluded from this forecast \u2014 confirm their pay dates and re-run.'});\n}\nif (!summary) summary = actions.length ? 'Flagged weeks need action before the money runs short \u2014 see the actions below.' : 'No action needed.';\nreturn {json: Object.assign({}, base, {actions, summary, aiRawReview: text})};",
+    "mode": "runOnceForEachItem"
+   }
+  },
+  {
+   "id": "7973c3ac-749a-4c09-9e2f-10b740713979",
+   "name": "Draft Action Brief",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1820,
+    160
+   ],
+   "parameters": {
+    "jsCode": "const d = $('Parse Review').first().json;\nlet actionBrief = null;\nif (d.actions && d.actions.length) {\n  const lines = d.actions.map(a => '- Week ' + (a.week || '\u2014') + ' (' + (a.week_of || d.forecast_start) + ', ' + a.band + ') \u2014 ' + String(a.action).toUpperCase() + ': ' + a.detail);\n  actionBrief = 'Action brief \u2014 ' + d.business + ' (scan ' + d.as_of + ')\\n' + d.summary + '\\n' + lines.join('\\n');\n}\nreturn [{json: Object.assign({}, d, {actionBrief})}];"
+   }
+  },
+  {
+   "id": "ec64d5ac-8bec-4898-b0f8-85230da12dc2",
+   "name": "Clean Review",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1300,
+    480
+   ],
+   "parameters": {
+    "jsCode": "return {json: Object.assign({}, $json, {actions: [], summary: 'No weeks fall below the floor \u2014 every week stays OK.', actionBrief: null, reviewNote: 'All ' + $json.weeks.length + ' forecast weeks stay at or above the $' + $json.safety_floor_usd + ' floor \u2014 lowest balance $' + $json.lowestBalanceUsd.toFixed(2) + '.'})};",
+    "mode": "runOnceForEachItem"
+   }
+  },
+  {
+   "id": "a616c37b-2950-4d08-9990-6bc65f5a0166",
+   "name": "Merge",
+   "type": "n8n-nodes-base.merge",
+   "typeVersion": 3,
+   "position": [
+    2080,
+    320
+   ],
+   "parameters": {
+    "mode": "append",
+    "numberInputs": 2,
+    "options": {}
+   }
+  },
+  {
+   "id": "e05d3657-952f-4d55-a43f-cc9496a2dcd2",
+   "name": "Groq Chat Model",
+   "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+   "typeVersion": 1,
+   "position": [
+    2340,
+    160
+   ],
+   "parameters": {
+    "model": "openai/gpt-oss-120b",
+    "options": {
+     "temperature": 0.3,
+     "maxTokensToSample": 8000
+    }
+   },
+   "credentials": {
+    "groqApi": {
+     "id": "7JX1ltl0qs1xrSEY",
+     "name": "Groq account"
+    }
+   }
+  },
+  {
+   "id": "78091192-f23e-4968-ab59-32017ecbaf7f",
+   "name": "Build Forecast Document",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2340,
+    320
+   ],
+   "parameters": {
+    "jsCode": "// Report data comes from the Merge node (Parse Review + Draft Brief, or Clean Review).\nconst d = $('Merge').first().json;\nfunction money(n) { return '$' + Number(n).toFixed(2); }\nconst rows = d.weeks.map(w => '<tr><td>W' + w.week + ' (' + w.week_of + ')</td><td>' + money(w.inflows_usd) + '</td><td>' + money(w.outflows_usd) + '</td><td><b>' + money(w.closing_balance_usd) + '</b></td><td><b>' + w.band + '</b></td></tr>').join('');\nconst unknownRows = d.unknownEvents.length ? d.unknownEvents.map(e => '<li>' + e.label + ' \u2014 ' + e.kind + ' ' + money(e.amount_usd) + ' \u2014 no pay date given, excluded from the forecast (date never guessed).</li>').join('') : '<li>None \u2014 every dated event was placed in a week.</li>';\nconst beyondRows = d.beyondHorizon.length ? d.beyondHorizon.map(e => '<li>' + e.label + ' (' + e.date + ') falls after the ' + d.weeks.length + '-week forecast window and is not counted.</li>').join('') : '';\nconst actionRows = d.actions.length ? d.actions.map(a => '<li><b>Week ' + (a.week || '\u2014') + ' (' + (a.week_of || d.forecast_start) + ', ' + a.band + ') \u2014 ' + String(a.action).toUpperCase() + ':</b> ' + a.detail + '</li>').join('') : '<li>No actions \u2014 nothing flagged.</li>';\nconst briefBlock = d.actionBrief ? '<h2>Action brief</h2><pre>' + d.actionBrief.replace(/</g, '&lt;') + '</pre>' : '';\nconst shortfallNote = d.totalShortfallUsd > 0 ? '<p><b>Shortfall shown, never hidden:</b> the balance falls $' + d.totalShortfallUsd.toFixed(2) + ' below zero in the worst week \u2014 the owner sees the gap weeks before it happens.</p>' : '';\nconst html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Cash Flow Forecast</title><style>body{font-family:Arial,sans-serif;margin:32px;color:#222}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:8px;text-align:left}th{background:#f2f2f2}pre{background:#f7f7f7;padding:16px;white-space:pre-wrap}</style></head><body><h1>Cash Flow Forecast \u2014 ' + d.business + '</h1><p>Scan date: ' + d.as_of + ' \u00b7 Forecast from ' + d.forecast_start + ' (' + d.weeks.length + ' weeks) \u00b7 Opening balance ' + money(d.opening_balance_usd) + ' \u00b7 Safety floor ' + money(d.safety_floor_usd) + ' \u00b7 OK ' + d.weeks.filter(w => w.band === 'OK').length + ' \u00b7 WATCH ' + d.weeks.filter(w => w.band === 'WATCH').length + ' \u00b7 SHORTFALL ' + d.weeks.filter(w => w.band === 'SHORTFALL').length + ' \u00b7 Lowest balance <b>' + money(d.lowestBalanceUsd) + '</b></p><table><tr><th>Week</th><th>Money in</th><th>Money out</th><th>Closing balance</th><th>Band</th></tr>' + rows + '</table><h2>Actions</h2><ul>' + actionRows + '</ul>' + briefBlock + '<h2>Invoices with no pay date (excluded, never guessed)</h2><ul>' + unknownRows + '</ul>' + (beyondRows ? '<h2>After the forecast window</h2><ul>' + beyondRows + '</ul>' : '') + shortfallNote + '<p>Bands: OK = closing balance at or above the $' + d.safety_floor_usd + ' floor, WATCH = $0\u2013$999, SHORTFALL = below $0. A week with no events keeps the previous balance. Nobody was messaged and no money moves \u2014 this is a forecast for the owner to act on.</p></body></html>';\nreturn [{json: {html, business: d.business, as_of: d.as_of, forecast_start: d.forecast_start, opening_balance_usd: d.opening_balance_usd, safety_floor_usd: d.safety_floor_usd, weeks: d.weeks, flaggedWeeks: d.flaggedWeeks, flagCount: d.flagCount, unknownEvents: d.unknownEvents, unknownCount: d.unknownCount, totalShortfallUsd: d.totalShortfallUsd, lowestBalanceUsd: d.lowestBalanceUsd, actions: d.actions, summary: d.summary, actionBrief: d.actionBrief, reviewNote: d.reviewNote || null}}];"
+   }
+  },
+  {
+   "id": "4c957f17-a0c8-4be1-b52d-0b4e4557f5dd",
+   "name": "Respond \u2014 Forecast Document",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    2600,
+    320
+   ],
+   "parameters": {
+    "respondWith": "text",
+    "responseBody": "={{ JSON.stringify($json) }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Content-Type",
+        "value": "application/json; charset=utf-8"
+       }
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "pinData": {},
+ "settings": {
+  "executionOrder": "v1"
+ }
+}
